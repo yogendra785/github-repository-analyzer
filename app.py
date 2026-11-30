@@ -3,6 +3,11 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 
+
+from src.git_analyzer.github_history import (
+    analyze_git_history
+)
+
 from src.code_analyzer.repository_inspector import (
     analyze_repository_code
 )
@@ -73,6 +78,7 @@ if analyze_button:
 
                 st.session_state["repository_data"] = repository_data
                 st.session_state.pop("code_analysis", None)
+                st.session_state.pop("git_history", None)
 
                 st.success("Repository analyzed successfully!")
 
@@ -519,4 +525,331 @@ if "code_analysis" in st.session_state:
     with st.expander("View Complete Code Analysis JSON"):
 
         st.json(analysis)
+
+
+
+
+# ==========================================
+# GIT HISTORY ANALYSIS
+# ==========================================
+
+if "repository_data" in st.session_state:
+
+    st.divider()
+
+    st.header("📈 Git History & Development Analysis")
+
+    st.write(
+        "Understand repository development activity, "
+        "contributor participation and branch structure."
+    )
+
+    if st.button(
+        "Analyze Git History",
+        type="primary",
+        use_container_width=True
+    ):
+
+        repository = st.session_state["repository_data"]
+
+        with st.spinner(
+            "Collecting commits, contributors and branches..."
+        ):
+
+            try:
+
+                history = analyze_git_history(
+                    owner=repository["owner"],
+                    repo=repository["name"],
+                    branch=repository["default_branch"]
+                )
+
+                st.session_state["git_history"] = history
+
+                st.success("Git history analysis completed!")
+
+            except Exception as error:
+
+                st.error(
+                    f"Git history analysis failed: {error}"
+                )
+
+
+# ==========================================
+# DISPLAY GIT HISTORY RESULTS
+# ==========================================
+
+if "git_history" in st.session_state:
+
+    history = st.session_state["git_history"]
+
+    st.subheader("Development Activity Overview")
+
+    # COMMIT METRICS
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    commit_label = (
+        "Commits Retrieved (Sample)"
+        if history["commit_count_is_sample"]
+        else "Commits Retrieved"
+    )
+
+    col1.metric(
+        commit_label,
+        f"{history['commit_count']:,}"
+    )
+
+    col2.metric(
+        "Last 7 Days",
+        history["commits_last_7_days"]
+    )
+
+    col3.metric(
+        "Last 30 Days",
+        history["commits_last_30_days"]
+    )
+
+    col4.metric(
+        "Branches",
+        len(history["branches"])
+    )
+
+    if history["commit_count_is_sample"]:
+
+        st.warning(
+            "The commit history reached the 1,000-commit "
+            "retrieval limit. Commit totals and recent activity "
+            "are based on the retrieved sample, not the full "
+            "repository history."
+        )
+
+    st.caption(
+        "Recent commit metrics use the retrieved commit sample. "
+        "Contributor contribution counts and weekly GitHub "
+        "activity statistics are separate GitHub calculations."
+    )
+
+    st.divider()
+
+    # WEEKLY COMMIT ACTIVITY
+
+    st.subheader("Weekly Commit Activity")
+
+    if history["weekly_activity_available"]:
+
+        weekly_data = history["weekly_activity"]
+
+        if weekly_data:
+
+            weekly_df = pd.DataFrame(weekly_data)
+
+            weekly_df["week"] = pd.to_datetime(
+                weekly_df["week"]
+            )
+
+            fig = px.line(
+                weekly_df,
+                x="week",
+                y="total",
+                markers=True,
+                title="Weekly Commit Frequency",
+                labels={
+                    "week": "Week",
+                    "total": "Commits"
+                }
+            )
+
+            fig.update_layout(height=420)
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+            st.metric(
+                "Total Commits in Activity Period",
+                f"{weekly_df['total'].sum():,}"
+            )
+
+        else:
+
+            st.info("No weekly activity data available.")
+
+    else:
+
+        st.info(history["weekly_activity_message"])
+
+    st.divider()
+
+    # MONTHLY COMMIT ACTIVITY
+
+    st.subheader("Monthly Development Activity")
+
+    monthly_data = history["monthly_activity"]
+
+    if monthly_data:
+
+        monthly_df = pd.DataFrame(
+            list(monthly_data.items()),
+            columns=["Month", "Commits"]
+        )
+
+        monthly_df = monthly_df.sort_values("Month")
+
+        fig = px.bar(
+            monthly_df,
+            x="Month",
+            y="Commits",
+            title="Monthly Commits (Retrieved Sample)",
+            text="Commits"
+        )
+
+        fig.update_layout(height=400)
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+    else:
+
+        st.info("No monthly commit data available.")
+
+    st.divider()
+
+    # CONTRIBUTOR ANALYSIS
+
+    st.subheader("Contributor Analysis")
+
+    contributors = history["contributors"]
+
+    if contributors:
+
+        contributor_df = pd.DataFrame(contributors)
+
+        total_contributions = contributor_df[
+            "contributions"
+        ].sum()
+
+        contributor_df["Contribution Share (%)"] = (
+            contributor_df["contributions"]
+            / total_contributions * 100
+        ).round(2) if total_contributions else 0
+
+        contributor_col1, contributor_col2 = st.columns(2)
+
+        with contributor_col1:
+
+            st.metric(
+                "Identified Contributors",
+                len(contributors)
+            )
+
+        with contributor_col2:
+
+            st.metric(
+                "Total GitHub Contributions",
+                f"{total_contributions:,}"
+            )
+
+        fig = px.bar(
+            contributor_df.head(10).sort_values(
+                "contributions"
+            ),
+            x="contributions",
+            y="username",
+            orientation="h",
+            title="Top 10 Contributors",
+            text="contributions"
+        )
+
+        fig.update_layout(height=450)
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+        st.dataframe(
+            contributor_df[
+                [
+                    "username",
+                    "contributions",
+                    "Contribution Share (%)",
+                    "type"
+                ]
+            ],
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.info("No contributor information available.")
+
+    st.divider()
+
+    # BRANCH ANALYSIS
+
+    st.subheader("Branch Analysis")
+
+    branches = history["branches"]
+
+    if branches:
+
+        branch_df = pd.DataFrame(branches)
+
+        st.metric(
+            "Total Branches",
+            len(branches)
+        )
+
+        st.dataframe(
+            branch_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.info("No branch information available.")
+
+    st.divider()
+
+    # RECENT COMMITS
+
+    st.subheader("Recent Commit History")
+
+    recent_commits = history["recent_commits"]
+
+    if recent_commits:
+
+        commits_df = pd.DataFrame(recent_commits)
+
+        commits_df = commits_df.rename(
+            columns={
+                "sha": "Commit ID",
+                "message": "Commit Message",
+                "author": "Author",
+                "date": "Date"
+            }
+        )
+
+        st.dataframe(
+            commits_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.info("No commit history available.")
+
+    # RAW HISTORY DATA
+
+    with st.expander("View Complete Git History JSON"):
+
+        st.json(history)
+
 
