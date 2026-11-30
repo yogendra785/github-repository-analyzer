@@ -3,6 +3,10 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 
+from src.code_analyzer.repository_inspector import (
+    analyze_repository_code
+)
+
 from src.github_analyzer.github_api import (
     analyze_repository,
     GitHubAPIError
@@ -68,6 +72,7 @@ if analyze_button:
                 repository_data = analyze_repository(repository_url)
 
                 st.session_state["repository_data"] = repository_data
+                st.session_state.pop("code_analysis", None)
 
                 st.success("Repository analyzed successfully!")
 
@@ -220,3 +225,298 @@ if "repository_data" in st.session_state:
     with st.expander("View Additional Repository Data"):
 
         st.json(data)
+
+
+    
+# ==========================================
+# CODEBASE ANALYSIS
+# ==========================================
+
+if "repository_data" in st.session_state:
+
+    st.divider()
+
+    st.header("💻 Repository Codebase Analysis")
+
+    st.write(
+        "Inspect the actual source code, file structure, "
+        "programming languages and dependencies."
+    )
+
+    if st.button(
+        "Analyze Codebase",
+        type="primary",
+        use_container_width=True
+    ):
+
+        repository = st.session_state["repository_data"]
+
+        with st.spinner(
+            "Downloading and inspecting repository source code..."
+        ):
+
+            try:
+
+                code_analysis = analyze_repository_code(
+                    owner=repository["owner"],
+                    repo=repository["name"],
+                    branch=repository["default_branch"]
+                )
+
+                st.session_state["code_analysis"] = code_analysis
+
+                st.success("Codebase analysis completed!")
+
+            except Exception as error:
+
+                st.error(f"Code analysis failed: {error}")
+
+
+# ==========================================
+# DISPLAY CODEBASE RESULTS
+# ==========================================
+
+if "code_analysis" in st.session_state:
+
+    analysis = st.session_state["code_analysis"]
+
+    st.subheader("Codebase Statistics")
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "Total Files",
+        f"{analysis['total_files']:,}"
+    )
+
+    col2.metric(
+        "Directories",
+        f"{analysis['total_directories']:,}"
+    )
+
+    col3.metric(
+        "Source Files",
+        f"{analysis['source_files']:,}"
+    )
+
+    col4.metric(
+        "Total Lines",
+        f"{analysis['total_lines_of_code']:,}"
+    )
+
+    st.divider()
+
+    # LANGUAGE ANALYSIS
+
+    st.subheader("Programming Language Analysis")
+
+    language_data = analysis["language_file_distribution"]
+
+    if language_data:
+
+        language_df = pd.DataFrame(
+            list(language_data.items()),
+            columns=["Language", "File Percentage"]
+        )
+
+        language_df = language_df.sort_values(
+            "File Percentage",
+            ascending=False
+        )
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+
+            fig = px.pie(
+                language_df,
+                names="Language",
+                values="File Percentage",
+                hole=0.5,
+                title="Language Distribution by Files"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+        with col2:
+
+            loc_data = analysis["language_loc_distribution"]
+
+            loc_df = pd.DataFrame(
+                list(loc_data.items()),
+                columns=["Language", "LOC Percentage"]
+            )
+
+            fig = px.bar(
+                loc_df.sort_values(
+                    "LOC Percentage",
+                    ascending=False
+                ),
+                x="Language",
+                y="LOC Percentage",
+                text="LOC Percentage",
+                title="Language Distribution by Lines"
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+    else:
+
+        st.info("No recognized source code files found.")
+
+    st.divider()
+
+    # FILE TYPE ANALYSIS
+
+    st.subheader("File Type Distribution")
+
+    extension_data = analysis["file_type_distribution"]
+
+    if extension_data:
+
+        extension_df = pd.DataFrame(
+            list(extension_data.items()),
+            columns=["Extension", "Files"]
+        )
+
+        extension_df = extension_df.sort_values(
+            "Files",
+            ascending=False
+        )
+
+        fig = px.bar(
+            extension_df.head(15),
+            x="Extension",
+            y="Files",
+            title="Top 15 File Types"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+        st.dataframe(
+            extension_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    st.divider()
+
+    # LARGE FILE DETECTION
+
+    st.subheader("Large Source Files")
+
+    large_files = analysis["large_files"]
+
+    if large_files:
+
+        large_files_df = pd.DataFrame(large_files)
+
+        st.dataframe(
+            large_files_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.info("No unusually large source files detected.")
+
+    st.divider()
+
+    # DEPENDENCY ANALYSIS
+
+    st.subheader("Dependency Analysis")
+
+    dependency_col1, dependency_col2 = st.columns(2)
+
+    with dependency_col1:
+
+        st.metric(
+            "Detected Dependencies",
+            analysis["dependency_count"]
+        )
+
+    with dependency_col2:
+
+        st.metric(
+            "Dependency Files",
+            len(analysis["dependency_files"])
+        )
+
+    with st.expander("View Detected Dependencies"):
+
+        if analysis["dependencies"]:
+
+            for dependency in analysis["dependencies"]:
+                st.write(f"• {dependency}")
+
+        else:
+
+            st.info(
+                "No dependencies extracted from supported formats."
+            )
+
+    with st.expander("View Dependency Configuration Files"):
+
+        for filename in analysis["dependency_files"]:
+            st.write(f"📄 {filename}")
+
+    st.divider()
+
+    # DOCUMENTATION ANALYSIS
+
+    st.subheader("Documentation Analysis")
+
+    doc_col1, doc_col2 = st.columns(2)
+
+    with doc_col1:
+
+        if analysis["readme_present"]:
+
+            st.success("README file detected")
+
+        else:
+
+            st.warning("README file not found")
+
+    with doc_col2:
+
+        if analysis["documentation_present"]:
+
+            st.success("Documentation detected")
+
+        else:
+
+            st.warning("Documentation directory not detected")
+
+    st.divider()
+
+    # DIRECTORY STRUCTURE
+
+    st.subheader("Repository Directory Structure")
+
+    with st.expander("Explore Directories"):
+
+        for directory in analysis["directories"]:
+
+            st.code(directory)
+
+    st.caption(
+        f"Archive downloaded: {analysis['archive_size_mb']} MB"
+    )
+
+    # RAW RESULTS
+
+    with st.expander("View Complete Code Analysis JSON"):
+
+        st.json(analysis)
+
