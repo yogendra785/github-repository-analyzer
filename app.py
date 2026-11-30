@@ -3,7 +3,9 @@ import streamlit as st
 import pandas as pd
 import plotly.express as px
 
-
+from src.code_analyzer.code_quality import (
+    analyze_code_quality
+)
 
 from src.github_analyzer.issues_pull_requests import (
     analyze_issues_and_prs
@@ -85,6 +87,7 @@ if analyze_button:
                 st.session_state.pop("code_analysis", None)
                 st.session_state.pop("git_history", None)
                 st.session_state.pop("issues_pr_analysis", None)
+                st.session_state.pop("quality_analysis", None)
 
                 st.success("Repository analyzed successfully!")
 
@@ -1243,6 +1246,449 @@ if "issues_pr_analysis" in st.session_state:
     with st.expander("View Complete Issues & PR JSON"):
 
         st.json(results)
+
+
+
+# ==========================================
+# ADVANCED CODE QUALITY ANALYSIS
+# ==========================================
+
+if "repository_data" in st.session_state:
+
+    st.divider()
+
+    st.header("🧠 Advanced Code Quality Analysis")
+
+    st.write(
+        "Examine code complexity, maintainability, "
+        "potential code smells and duplication."
+    )
+
+    if st.button(
+        "Analyze Code Quality",
+        type="primary",
+        use_container_width=True
+    ):
+
+        repository = st.session_state["repository_data"]
+
+        with st.spinner(
+            "Analyzing source code quality..."
+        ):
+
+            try:
+
+                quality = analyze_code_quality(
+                    owner=repository["owner"],
+                    repo=repository["name"],
+                    branch=repository["default_branch"]
+                )
+
+                st.session_state["quality_analysis"] = quality
+
+                st.success(
+                    "Code quality analysis completed!"
+                )
+
+            except Exception as error:
+
+                st.error(
+                    f"Code quality analysis failed: {error}"
+                )
+
+
+# ==========================================
+# DISPLAY QUALITY RESULTS
+# ==========================================
+
+if "quality_analysis" in st.session_state:
+
+    quality = st.session_state["quality_analysis"]
+
+    st.subheader("Code Quality Overview")
+
+    # --------------------------------------
+    # SUMMARY METRICS
+    # --------------------------------------
+
+    col1, col2, col3, col4 = st.columns(4)
+
+    col1.metric(
+        "Python Files Analyzed",
+        quality["python_files_analyzed"]
+    )
+
+    col2.metric(
+        "Total Functions",
+        quality["total_functions"]
+    )
+
+    col3.metric(
+        "Total Classes",
+        quality["total_classes"]
+    )
+
+    col4.metric(
+        "Source Files Analyzed",
+        quality["source_files_analyzed"]
+    )
+
+    st.divider()
+
+    # --------------------------------------
+    # COMPLEXITY ANALYSIS
+    # --------------------------------------
+
+    st.subheader("Cyclomatic Complexity Analysis")
+
+    complexity = quality[
+        "average_cyclomatic_complexity"
+    ]
+
+    if complexity is not None:
+
+        st.metric(
+            "Average Cyclomatic Complexity",
+            complexity
+        )
+
+        st.caption(
+            "Calculated across Radon-analyzed Python "
+            "functions, methods and classes."
+        )
+
+    else:
+
+        st.info(
+            "No valid Python complexity measurements available."
+        )
+
+    high_complexity = quality["high_complexity_blocks"]
+
+    st.write(
+        f"**High-complexity blocks detected:** "
+        f"{len(high_complexity)}"
+    )
+
+    if high_complexity:
+
+        complexity_df = pd.DataFrame(high_complexity)
+
+        complexity_df = complexity_df.sort_values(
+            "complexity",
+            ascending=False
+        )
+
+        fig = px.bar(
+            complexity_df.head(15),
+            x="complexity",
+            y="name",
+            color="rank",
+            orientation="h",
+            hover_data=["file", "start_line", "end_line"],
+            title="Top 15 High-Complexity Blocks"
+        )
+
+        fig.update_layout(height=500)
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+        st.dataframe(
+            complexity_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.success(
+            "No blocks reached the configured complexity threshold."
+        )
+
+    st.divider()
+
+    # --------------------------------------
+    # MAINTAINABILITY ANALYSIS
+    # --------------------------------------
+
+    st.subheader("Maintainability Analysis")
+
+    maintainability = quality[
+        "average_maintainability_index"
+    ]
+
+    if maintainability is not None:
+
+        st.metric(
+            "Average Maintainability Index",
+            maintainability,
+            help="Radon's maintainability index on a 0–100 scale."
+        )
+
+        maintainability_data = []
+
+        for item in quality["maintainability_details"]:
+
+            score = item["maintainability_index"]
+
+            if score is not None:
+
+                maintainability_data.append({
+                    "File": item["file"],
+                    "Maintainability Index": score
+                })
+
+        if maintainability_data:
+
+            maintainability_df = pd.DataFrame(
+                maintainability_data
+            )
+
+            fig = px.bar(
+                maintainability_df.sort_values(
+                    "Maintainability Index",
+                    ascending=True
+                ).head(20),
+                x="Maintainability Index",
+                y="File",
+                orientation="h",
+                title="Maintainability Index by Python File",
+                range_x=[0, 100]
+            )
+
+            st.plotly_chart(
+                fig,
+                use_container_width=True
+            )
+
+            st.dataframe(
+                maintainability_df.sort_values(
+                    "Maintainability Index"
+                ),
+                use_container_width=True,
+                hide_index=True
+            )
+
+    else:
+
+        st.info(
+            "Maintainability metrics are unavailable."
+        )
+
+    st.divider()
+
+    # --------------------------------------
+    # FUNCTION AND CLASS ANALYSIS
+    # --------------------------------------
+
+    st.subheader("Function & Class Analysis")
+
+    function_col1, function_col2 = st.columns(2)
+
+    with function_col1:
+
+        st.metric(
+            "Long Functions",
+            len(quality["long_functions"])
+        )
+
+    with function_col2:
+
+        st.metric(
+            "Potential Code Smells",
+            len(quality["code_smells"])
+        )
+
+    if quality["long_functions"]:
+
+        st.write("**Long Functions**")
+
+        long_function_df = pd.DataFrame(
+            quality["long_functions"]
+        )
+
+        st.dataframe(
+            long_function_df[
+                [
+                    "file",
+                    "name",
+                    "length",
+                    "start_line",
+                    "end_line"
+                ]
+            ],
+            use_container_width=True,
+            hide_index=True
+        )
+
+    else:
+
+        st.success("No functions exceeded the configured length threshold.")
+
+    st.divider()
+
+    # --------------------------------------
+    # CODE SMELL DETECTION
+    # --------------------------------------
+
+    st.subheader("Potential Code Smells")
+
+    code_smells = quality["code_smells"]
+
+    if code_smells:
+
+        smell_df = pd.DataFrame(code_smells)
+
+        smell_counts = (
+            smell_df["type"]
+            .value_counts()
+            .reset_index()
+        )
+
+        smell_counts.columns = [
+            "Code Smell",
+            "Count"
+        ]
+
+        fig = px.bar(
+            smell_counts,
+            x="Code Smell",
+            y="Count",
+            title="Detected Code Smell Categories"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+        st.dataframe(
+            smell_df,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.warning(
+            "These are static analysis warnings, not confirmed "
+            "bugs or security vulnerabilities. Review each finding."
+        )
+
+    else:
+
+        st.success("No configured code smells were detected.")
+
+    st.divider()
+
+    # --------------------------------------
+    # DUPLICATION ANALYSIS
+    # --------------------------------------
+
+    st.subheader("Code Duplication Analysis")
+
+    duplication = quality["duplicate_analysis"]
+
+    duplicate_col1, duplicate_col2 = st.columns(2)
+
+    duplicate_col1.metric(
+        "Duplicate Groups",
+        duplication["duplicate_group_count"]
+    )
+
+    duplicate_col2.metric(
+        "Windows Processed",
+        duplication["windows_processed"]
+    )
+
+    duplicate_groups = duplication["duplicate_groups"]
+
+    if duplicate_groups:
+
+        for index, group in enumerate(
+            duplicate_groups,
+            start=1
+        ):
+
+            with st.expander(
+                f"Duplicate Group {index} — "
+                f"{group['occurrences']} occurrences"
+            ):
+
+                st.write(
+                    f"Repeated block: {group['lines']} lines"
+                )
+
+                st.write("**Locations:**")
+
+                for location in group["locations"]:
+
+                    st.code(
+                        f"{location['file']} "
+                        f"(Lines {location['start_line']}"
+                        f"-{location['end_line']})"
+                    )
+
+                st.write("**Code sample:**")
+
+                st.code(
+                    "\n".join(group["sample"])
+                )
+
+    else:
+
+        st.info(
+            "No repeated code blocks were identified "
+            "by the configured heuristic."
+        )
+
+    st.caption(
+        "Duplicate detection compares exact normalized "
+        "line sequences and does not establish semantic duplication."
+    )
+
+    st.divider()
+
+    # --------------------------------------
+    # ANALYSIS LIMITATIONS
+    # --------------------------------------
+
+    st.subheader("Analysis Coverage & Limitations")
+
+    coverage_col1, coverage_col2 = st.columns(2)
+
+    with coverage_col1:
+
+        st.metric(
+            "Large Files Skipped",
+            quality["skipped_large_files"]
+        )
+
+        st.metric(
+            "Binary Files Skipped",
+            quality["skipped_binary_files"]
+        )
+
+    with coverage_col2:
+
+        st.metric(
+            "Python Files with Parse Errors",
+            quality["python_files_with_parse_errors"]
+        )
+
+    for limitation in quality["limitations"]:
+
+        st.caption(f"• {limitation}")
+
+    # --------------------------------------
+    # RAW RESULTS
+    # --------------------------------------
+
+    with st.expander("View Complete Code Quality JSON"):
+
+        st.json(quality)
+
 
 
 
