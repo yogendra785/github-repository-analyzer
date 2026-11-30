@@ -4,6 +4,11 @@ import pandas as pd
 import plotly.express as px
 
 
+
+from src.github_analyzer.issues_pull_requests import (
+    analyze_issues_and_prs
+)
+
 from src.git_analyzer.github_history import (
     analyze_git_history
 )
@@ -79,6 +84,7 @@ if analyze_button:
                 st.session_state["repository_data"] = repository_data
                 st.session_state.pop("code_analysis", None)
                 st.session_state.pop("git_history", None)
+                st.session_state.pop("issues_pr_analysis", None)
 
                 st.success("Repository analyzed successfully!")
 
@@ -851,5 +857,392 @@ if "git_history" in st.session_state:
     with st.expander("View Complete Git History JSON"):
 
         st.json(history)
+
+
+
+# ==========================================
+# ISSUES AND PULL REQUEST ANALYSIS
+# ==========================================
+
+if "repository_data" in st.session_state:
+
+    st.divider()
+
+    st.header("🔀 Issues & Pull Request Intelligence")
+
+    st.write(
+        "Analyze project collaboration, issue resolution, "
+        "pull request activity and development discussions."
+    )
+
+    if st.button(
+        "Analyze Issues & Pull Requests",
+        type="primary",
+        use_container_width=True
+    ):
+
+        repository = st.session_state["repository_data"]
+
+        with st.spinner(
+            "Collecting issues and pull request information..."
+        ):
+
+            try:
+
+                results = analyze_issues_and_prs(
+                    owner=repository["owner"],
+                    repo=repository["name"]
+                )
+
+                st.session_state["issues_pr_analysis"] = results
+
+                st.success(
+                    "Issues and Pull Request analysis completed!"
+                )
+
+            except Exception as error:
+
+                st.error(
+                    f"Issues and PR analysis failed: {error}"
+                )
+
+
+# ==========================================
+# DISPLAY ISSUE AND PR RESULTS
+# ==========================================
+
+if "issues_pr_analysis" in st.session_state:
+
+    results = st.session_state["issues_pr_analysis"]
+
+    issues = results["issues"]
+    prs = results["pull_requests"]
+
+    # --------------------------------------
+    # ISSUE OVERVIEW
+    # --------------------------------------
+
+    st.subheader("Issue Overview")
+
+    issue_col1, issue_col2, issue_col3 = st.columns(3)
+
+    issue_col1.metric(
+        "Issues Retrieved",
+        issues["total_retrieved"]
+    )
+
+    issue_col2.metric(
+        "Open Issues",
+        issues["open_count"]
+    )
+
+    issue_col3.metric(
+        "Closed Issues",
+        issues["closed_count"]
+    )
+
+    if issues["is_sample_limited"]:
+
+        st.warning(
+            "Issue results reached the 500-record retrieval limit. "
+            "Issue statistics and trends represent the retrieved sample."
+        )
+
+    st.caption(
+        "Pull requests are excluded from issue statistics. "
+        "Results are based on the latest retrieved records."
+    )
+
+    if issues["average_resolution_days"] is not None:
+
+        st.metric(
+            "Average Issue Resolution Time",
+            f"{issues['average_resolution_days']} days"
+        )
+
+    else:
+
+        st.info(
+            "Insufficient closed issue data to calculate resolution time."
+        )
+
+    st.divider()
+
+    # --------------------------------------
+    # ISSUE LABEL ANALYSIS
+    # --------------------------------------
+
+    st.subheader("Issue Categorization")
+
+    label_data = issues["label_distribution"]
+
+    if label_data:
+
+        label_df = pd.DataFrame(
+            list(label_data.items()),
+            columns=["Label", "Issue Count"]
+        )
+
+        label_df = label_df.sort_values(
+            "Issue Count",
+            ascending=False
+        )
+
+        fig = px.bar(
+            label_df.head(15).sort_values("Issue Count"),
+            x="Issue Count",
+            y="Label",
+            orientation="h",
+            title="Top 15 Issue Labels",
+            text="Issue Count"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+    else:
+
+        st.info("No issue labels were found in the retrieved sample.")
+
+    st.divider()
+
+    # --------------------------------------
+    # ISSUE CREATION AND CLOSURE TRENDS
+    # --------------------------------------
+
+    st.subheader("Issue Activity Trends")
+
+    issue_created = issues["monthly_created"]
+    issue_closed = issues["monthly_closed"]
+
+    issue_months = sorted(
+        set(issue_created) | set(issue_closed)
+    )
+
+    if issue_months:
+
+        issue_trend_df = pd.DataFrame({
+            "Month": issue_months,
+            "Created": [
+                issue_created.get(month, 0)
+                for month in issue_months
+            ],
+            "Closed": [
+                issue_closed.get(month, 0)
+                for month in issue_months
+            ]
+        })
+
+        fig = px.bar(
+            issue_trend_df,
+            x="Month",
+            y=["Created", "Closed"],
+            barmode="group",
+            title="Monthly Issues Created vs Closed"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+    else:
+
+        st.info("Issue trend data is unavailable.")
+
+    st.divider()
+
+    # --------------------------------------
+    # PULL REQUEST OVERVIEW
+    # --------------------------------------
+
+    st.subheader("Pull Request Overview")
+
+    pr_col1, pr_col2, pr_col3, pr_col4 = st.columns(4)
+
+    pr_col1.metric(
+        "PRs Retrieved",
+        prs["total_retrieved"]
+    )
+
+    pr_col2.metric(
+        "Open PRs",
+        prs["open_count"]
+    )
+
+    pr_col3.metric(
+        "Merged PRs",
+        prs["merged_count"]
+    )
+
+    pr_col4.metric(
+        "Closed Unmerged PRs",
+        prs["unmerged_closed_count"]
+    )
+
+    if prs["is_sample_limited"]:
+
+        st.warning(
+            "Pull request results reached the 500-record retrieval limit. "
+            "Statistics represent the retrieved sample."
+        )
+
+    st.metric(
+        "PR Merge Rate",
+        f"{prs['merge_rate']}%",
+        help=(
+            "Merged PRs divided by all closed PRs "
+            "in the retrieved sample."
+        )
+    )
+
+    if prs["average_merge_days"] is not None:
+
+        st.metric(
+            "Average Time to Merge",
+            f"{prs['average_merge_days']} days"
+        )
+
+    else:
+
+        st.info(
+            "Insufficient merged PR data to calculate average merge time."
+        )
+
+    st.divider()
+
+    # --------------------------------------
+    # PR ACTIVITY TRENDS
+    # --------------------------------------
+
+    st.subheader("Pull Request Activity")
+
+    pr_created = prs["monthly_created"]
+    pr_merged = prs["monthly_merged"]
+
+    pr_months = sorted(
+        set(pr_created) | set(pr_merged)
+    )
+
+    if pr_months:
+
+        pr_trend_df = pd.DataFrame({
+            "Month": pr_months,
+            "Created": [
+                pr_created.get(month, 0)
+                for month in pr_months
+            ],
+            "Merged": [
+                pr_merged.get(month, 0)
+                for month in pr_months
+            ]
+        })
+
+        fig = px.bar(
+            pr_trend_df,
+            x="Month",
+            y=["Created", "Merged"],
+            barmode="group",
+            title="Monthly PR Creation vs Merging"
+        )
+
+        st.plotly_chart(
+            fig,
+            use_container_width=True
+        )
+
+    else:
+
+        st.info("No pull request trend data available.")
+
+    st.divider()
+
+    # --------------------------------------
+    # MOST ACTIVE ISSUE DISCUSSIONS
+    # --------------------------------------
+
+    st.subheader("Most Active Issue Discussions")
+
+    active_issues = issues["most_commented"]
+
+    if active_issues:
+
+        active_issue_df = pd.DataFrame([
+            {
+                "Issue": f"#{item['number']}",
+                "Title": item["title"],
+                "Author": item["author"],
+                "Comments": item["comments"],
+                "URL": item["url"]
+            }
+            for item in active_issues
+        ])
+
+        st.dataframe(
+            active_issue_df,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "URL": st.column_config.LinkColumn(
+                    "Open Issue",
+                    display_text="View"
+                )
+            }
+        )
+
+    else:
+
+        st.info("No issue discussions available.")
+
+    st.divider()
+
+    # --------------------------------------
+    # MOST ACTIVE PULL REQUEST DISCUSSIONS
+    # --------------------------------------
+
+    st.subheader("Most Active Pull Request Discussions")
+
+    active_prs = prs["most_commented"]
+
+    if active_prs:
+
+        active_pr_df = pd.DataFrame([
+            {
+                "PR": f"#{item['number']}",
+                "Title": item["title"],
+                "Author": item["author"],
+                "Comments": item["comments"],
+                "Review Comments": item["review_comments"],
+                "URL": item["url"]
+            }
+            for item in active_prs
+        ])
+
+        st.dataframe(
+            active_pr_df,
+            use_container_width=True,
+            hide_index=True,
+            column_config={
+                "URL": st.column_config.LinkColumn(
+                    "Open Pull Request",
+                    display_text="View"
+                )
+            }
+        )
+
+    else:
+
+        st.info("No pull request discussions available.")
+
+    # --------------------------------------
+    # RAW ANALYSIS DATA
+    # --------------------------------------
+
+    with st.expander("View Complete Issues & PR JSON"):
+
+        st.json(results)
+
 
 
