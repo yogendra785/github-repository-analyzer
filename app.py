@@ -2,6 +2,8 @@
 import streamlit as st
 import pandas as pd
 import plotly.express as px
+from pathlib import Path
+import textwrap
 
 from src.code_analyzer.code_quality import (
     analyze_code_quality
@@ -32,37 +34,107 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
+# ==========================================
+# LOAD CUSTOM APPLICATION STYLES
+# ==========================================
+
+def load_custom_css():
+
+    css_path = Path(__file__).parent / "assets" / "style.css"
+
+    if css_path.exists():
+
+        with open(css_path, "r", encoding="utf-8") as css_file:
+
+            st.markdown(
+                f"<style>{css_file.read()}</style>",
+                unsafe_allow_html=True
+            )
+
+
+load_custom_css()
 
 # -------------------------------
 # APPLICATION HEADER
 # -------------------------------
 
-st.title("🐙 GitHub Repository Analyzer")
+hero_html = """
+<div class="hero-banner">
+    <div class="hero-eyebrow">
+        DEVELOPER TOOLKIT · REPOSITORY ANALYTICS
+    </div>
 
-st.markdown(
-    "Analyze software repositories and understand "
-    "their structure, technologies and development activity."
-)
+    <div class="hero-title">
+        GitHub Repository Analyzer
+    </div>
 
-st.divider()
+    <p class="hero-description">
+        Understand your repository beyond the code.
+        Explore architecture, programming languages,
+        development activity, code quality and technical
+        insights through one intelligent dashboard.
+    </p>
 
+    <div class="hero-tag">
+        ⚡ Powered by GitHub API & Gemini AI
+    </div>
+</div>
+"""
 
+st.html(hero_html)
+
+# -------------------------------
 # -------------------------------
 # REPOSITORY INPUT
 # -------------------------------
 
-st.subheader("Analyze a Repository")
+st.markdown(
+    """
+    <div class="section-heading">
+        Analyze a Repository
+    </div>
 
-repository_url = st.text_input(
-    "GitHub Repository URL",
-    placeholder="https://github.com/psf/requests"
+    <div class="section-description">
+        Enter a public GitHub repository URL to begin
+        exploring its technical characteristics.
+    </div>
+    """,
+    unsafe_allow_html=True
 )
 
-analyze_button = st.button(
-    "Analyze Repository",
-    type="primary",
-    use_container_width=True
-)
+with st.container(border=True):
+
+    st.markdown("**GitHub Repository URL**")
+
+    input_col, button_col = st.columns([4, 1])
+
+    with input_col:
+
+        repository_url = st.text_input(
+            "Repository URL",
+            placeholder="https://github.com/psf/requests",
+            label_visibility="collapsed"
+        )
+
+        st.markdown(
+            '<div class="search-help">'
+            'Example: https://github.com/owner/repository'
+            '</div>',
+            unsafe_allow_html=True
+        )
+
+    with button_col:
+
+        st.markdown(
+            '<div class="search-button-spacer"></div>',
+            unsafe_allow_html=True
+        )
+
+        analyze_button = st.button(
+            "Analyze Repository",
+            type="primary",
+            use_container_width=True
+        )
 
 
 # -------------------------------
